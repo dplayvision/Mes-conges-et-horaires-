@@ -145,21 +145,6 @@ body { padding-bottom: calc(154px + env(safe-area-inset-bottom, 0px)) !important
 </style>
 </head>
 <body>
-<div id="lockScreen" class="lock-screen" role="dialog" aria-modal="true" aria-labelledby="lockTitle">
- <div class="lock-card">
-  <div class="lock-logo">🔒</div>
-  <h2 id="lockTitle">Congés &amp; Horaires</h2>
-  <p id="lockIntro">Entre ton code pour accéder à ton planning.</p>
-  <form id="unlockForm">
-   <input id="unlockPin" type="password" autocomplete="current-password" maxlength="32" placeholder="Mot de passe" aria-label="Mot de passe" required>
-   <input id="firstPinConfirm" type="password" autocomplete="new-password" minlength="4" maxlength="32" placeholder="Confirme ton mot de passe" aria-label="Confirme ton mot de passe" style="display:none;margin-top:10px">
-   <button class="btn" id="unlockSubmit" type="submit">Déverrouiller</button>
-  </form>
-  <button class="btn secondary" id="faceIdUnlock" type="button" style="display:none"> Déverrouiller avec Face ID</button>
-  <div id="lockError" class="lock-error" aria-live="polite"></div>
-  <p class="lock-note" id="lockNote">Mot de passe enregistré sur cet appareil. Face ID nécessite Safari/HTTPS et un appareil compatible.</p>
- </div>
-</div>
 <header>
  <div class="top"><div><h1>Congés & Horaires</h1><p>Ton planning, tes congés, tes heures — au même endroit.</p></div></div>
 </header>
@@ -363,10 +348,6 @@ body { padding-bottom: calc(154px + env(safe-area-inset-bottom, 0px)) !important
   <div class="panel"><div class="panel-head"><h2>Jours fériés du pays</h2><span class="tag holiday">Par profil</span></div><p class="small muted">Choisis le pays de ce profil. Le choix est enregistré séparément pour chaque profil. Le calcul automatique est actuellement disponible pour la Belgique, la France métropolitaine, l’Allemagne (jours nationaux), le Luxembourg et les Pays-Bas. Pour les autres pays européens, tu peux ajouter les jours fériés manuellement afin d’éviter d’afficher des dates légales inexactes.</p><div class="field" style="margin:12px 0"><label for="holidayCountry">Pays</label><select id="holidayCountry" onchange="saveHolidayCountry()"></select></div><div id="holidaySettingsList"></div><div class="row" style="margin-top:12px"><button class="btn secondary" onclick="addHoliday()">＋ Ajouter un jour férié</button><button class="btn ghost" onclick="resetHolidays()">Restaurer les jours fériés intégrés</button></div></div>
 
   <div class="panel" id="profileNameSettings"><div class="panel-head"><h2>👤 Nom du profil</h2></div><p class="small muted">Modifie le nom du profil actuellement sélectionné. Le calendrier et ses données ne changent pas.</p><div class="form-grid"><div class="field full"><label for="profileNameInput">Nom affiché</label><input id="profileNameInput" maxlength="40" placeholder="Ex. Moi, Julie, Enfant…"></div><div class="field full"><button class="btn" type="button" onclick="renameActiveProfile()">Enregistrer le nom</button></div><div class="field full"><button class="btn danger" type="button" onclick="deleteActiveProfile()">🗑️ Supprimer ce profil</button><small class="muted">Le profil « Moi » ne peut pas être supprimé. La suppression d’un autre profil efface son calendrier et ses réglages enregistrés sur cet appareil.</small></div></div></div>
-  <div class="panel"><div class="panel-head"><h2>🔐 Sécurité de l’application</h2></div><div class="notice">Le code protège l’ouverture de l’application sur cet appareil. Pour une protection plus forte des données, il faut un serveur sécurisé. Face ID est proposé si ton iPhone et ton navigateur prennent en charge les clés d’accès.</div>
-   <div class="form-grid" style="margin-top:12px"><div class="field"><label for="newPin">Nouveau mot de passe / code</label><input id="newPin" type="password" autocomplete="new-password" minlength="4" maxlength="32" placeholder="4 caractères minimum"></div><div class="field"><label for="confirmPin">Confirmer</label><input id="confirmPin" type="password" autocomplete="new-password" minlength="4" maxlength="32" placeholder="Confirmer le code"></div><div class="field full"><button type="button" class="btn" onclick="changePin()">Enregistrer le mot de passe</button></div><div class="field full"><button type="button" class="btn secondary" id="setupFaceId" onclick="setupFaceID()">Configurer Face ID</button></div><div class="field full"><button type="button" class="btn ghost" onclick="lockApp()">Verrouiller maintenant</button></div></div>
-   <div class="footer-note">Le mot de passe et l’activation Face ID sont enregistrés dans le stockage local de ce navigateur. Ne les considère pas comme une sécurité serveur.</div>
-  </div>
   <div class="panel"><div class="panel-head"><h2>📷 Photos de mes congés</h2></div>
    <p class="small muted">Ajoute une photo ou un scan de ta feuille de congés pris. Les images sont enregistrées dans IndexedDB sur cet appareil, séparément du stockage local des réglages.</p>
    <div class="form-grid">
@@ -702,9 +683,9 @@ async function saveCalendarDayPhoto(){
   const date=(document.getElementById('entryType')&&document.getElementById('entryType').value==='leave'&&document.getElementById('entryDate').value)||selectedDate;
   const db=await openPhotoDB();
   const existing=await new Promise((resolve,reject)=>{const req=db.transaction(PHOTO_STORE,'readonly').objectStore(PHOTO_STORE).getAll();req.onsuccess=()=>resolve((req.result||[]).filter(p=>p.calendarDate===date));req.onerror=()=>reject(req.error)});
-  const item={id:existing.length?existing[0].id:'p'+Date.now().toString(36)+Math.random().toString(36).slice(2,7),title:'Photo du '+date,date,calendarDate:date,note:'Photo liée au jour de congé',dataUrl,mime:file.type,createdAt:Date.now()};
-  await new Promise((resolve,reject)=>{const tx=db.transaction(PHOTO_STORE,'readwrite');const store=tx.objectStore(PHOTO_STORE);existing.slice(1).forEach(p=>store.delete(p.id));store.put(item);tx.oncomplete=resolve;tx.onerror=()=>reject(tx.error||new Error('Écriture impossible'));tx.onabort=()=>reject(tx.error||new Error('Écriture annulée'))});
-  input.value='';await renderCalendarDayPhoto(date);await refreshCalendarPhotoThumbnails();listLeavePhotos();toast(existing.length?'Photo remplacée pour cette journée.':'Photo ajoutée à la journée du calendrier.');
+  const item={id:'p'+Date.now().toString(36)+Math.random().toString(36).slice(2,9),title:'Photo du '+date,date,calendarDate:date,note:'Photo liée au jour de congé',dataUrl,mime:file.type,createdAt:Date.now()};
+  await new Promise((resolve,reject)=>{const tx=db.transaction(PHOTO_STORE,'readwrite');tx.objectStore(PHOTO_STORE).add(item);tx.oncomplete=resolve;tx.onerror=()=>reject(tx.error||new Error('Écriture impossible'));tx.onabort=()=>reject(tx.error||new Error('Écriture annulée'))});
+  input.value='';await renderCalendarDayPhoto(date);await refreshCalendarPhotoThumbnails();listLeavePhotos();toast(existing.length?'Nouvelle photo ajoutée sans remplacer les précédentes.':'Photo ajoutée à la journée du calendrier.');
  }catch(e){toast('Impossible d’enregistrer la photo. Vérifie le stockage disponible.')}
 }
 async function deleteCalendarDayPhoto(id,date){
@@ -1010,44 +991,8 @@ function periodShiftFor(date){
 
 function renderSettingsForm(){let s=data.settings;initHolidayCountry();for(let [id,key] of [['anchorDate','anchorDate'],['weekStart','weekStart'],['shiftAStart','shiftAStart'],['shiftAEnd','shiftAEnd'],['shiftBStart','shiftBStart'],['shiftBEnd','shiftBEnd'],['shiftCStart','shiftCStart'],['shiftCEnd','shiftCEnd'],['weeklyHours','weeklyHours'],['leaveYear','leaveYear']]){let el=document.getElementById(id);if(el)el.value=s[key]??''}const leaveInput=document.getElementById('initialLeave');if(leaveInput)leaveInput.value=String(leaveBaseEntitlement(Number(document.getElementById('leaveYear')?.value||s.leaveYear||2026)));const wc=document.getElementById('weekCEnabled');if(wc)wc.checked=!!s.weekCEnabled;const ws=document.getElementById('weekStart');if(ws&&!s.weekCEnabled&&ws.value==='C')ws.value='A'}
 function escapeHtml(str){return String(str??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
-const PIN_KEY='conges_horaires_pin_v1';
-const FACE_KEY='conges_horaires_face_credential_v1';
-const SESSION_KEY='conges_horaires_unlocked_at_v1';
-const SESSION_DURATION=30*60*1000; // 30 minutes
-function getPin(){try{return localStorage.getItem(PIN_KEY)}catch(e){return null}}
-function configureLockScreen(){
- const pin=getPin(),intro=document.getElementById('lockIntro'),confirm=document.getElementById('firstPinConfirm'),submit=document.getElementById('unlockSubmit'),note=document.getElementById('lockNote'),face=document.getElementById('faceIdUnlock'),input=document.getElementById('unlockPin');
- const firstUse=!pin;
- intro.textContent=firstUse?'Première utilisation : choisis le mot de passe de cette personne.':'Entre ton mot de passe pour accéder à ton planning.';
- confirm.style.display=firstUse?'block':'none';confirm.required=firstUse;
- input.autocomplete=firstUse?'new-password':'current-password';input.placeholder=firstUse?'Choisis un mot de passe (4 caractères minimum)':'Mot de passe';input.minLength=firstUse?4:0;
- submit.textContent=firstUse?'Créer mon mot de passe':'Déverrouiller';
- note.textContent=firstUse?'Ce mot de passe sera utilisé uniquement sur ce téléphone. Chaque téléphone garde ses propres données.':'Mot de passe enregistré sur cet appareil. Face ID nécessite Safari/HTTPS et un appareil compatible.';
- if(face&&firstUse)face.style.display='none';
-}
-function b64url(bytes){let s='';for(const b of new Uint8Array(bytes))s+=String.fromCharCode(b);return btoa(s).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'')}
-function fromB64url(s){s=s.replace(/-/g,'+').replace(/_/g,'/');while(s.length%4)s+='=';let raw=atob(s),out=new Uint8Array(raw.length);for(let i=0;i<raw.length;i++)out[i]=raw.charCodeAt(i);return out}
-function randomBytes(n=32){let a=new Uint8Array(n);crypto.getRandomValues(a);return a}
-function clearUnlockSession(){try{localStorage.removeItem(SESSION_KEY)}catch(e){}}
-function hasValidUnlockSession(){try{const t=Number(localStorage.getItem(SESSION_KEY)||0);return t>0&&(Date.now()-t)<SESSION_DURATION&&(Date.now()-t)>=0}catch(e){return false}}
-function lockApp(){clearUnlockSession();configureLockScreen();document.getElementById('lockScreen').style.display='flex';document.getElementById('unlockPin').value='';document.getElementById('firstPinConfirm').value='';document.getElementById('lockError').textContent='';document.getElementById('unlockPin').focus()}
-function unlockApp(){try{localStorage.setItem(SESSION_KEY,String(Date.now()))}catch(e){}document.getElementById('lockScreen').style.display='none';document.getElementById('lockError').textContent=''}
-function checkUnlockSession(){const screen=document.getElementById('lockScreen');if(!screen)return;if(hasValidUnlockSession()){screen.style.display='none'}else if(getPin()){clearUnlockSession();screen.style.display='flex';document.getElementById('unlockPin').value=''}}
-document.addEventListener('visibilitychange',function(){if(!document.hidden)checkUnlockSession()});
-window.addEventListener('pageshow',checkUnlockSession);
-window.addEventListener('focus',checkUnlockSession);
-document.getElementById('unlockForm').addEventListener('submit',function(ev){
- ev.preventDefault();const entered=document.getElementById('unlockPin').value,confirm=document.getElementById('firstPinConfirm'),saved=getPin(),error=document.getElementById('lockError');
- if(!saved){if(entered.length<4){error.textContent='Choisis un mot de passe d’au moins 4 caractères.';return}if(entered!==confirm.value){error.textContent='Les deux mots de passe ne correspondent pas.';confirm.select();return}try{localStorage.setItem(PIN_KEY,entered);configureLockScreen();unlockApp()}catch(e){error.textContent='Impossible d’enregistrer le mot de passe sur cet appareil.'}return}
- if(entered===saved){unlockApp()}else{error.textContent='Mot de passe incorrect.';document.getElementById('unlockPin').select()}
-});
-async function setupFaceID(){const msg=document.getElementById('lockError');if(!window.isSecureContext||!navigator.credentials||!window.PublicKeyCredential){toast('Face ID / clé d’accès n’est pas pris en charge ici. Ouvre le site HTTPS dans Safari sur ton iPhone.');return}try{const host=location.hostname;const cred=await navigator.credentials.create({publicKey:{challenge:randomBytes(),rp:{name:'Congés & Horaires',id:host},user:{id:randomBytes(16),name:'utilisateur',displayName:'Utilisateur Congés & Horaires'},pubKeyCredParams:[{type:'public-key',alg:-7},{type:'public-key',alg:-257}],authenticatorSelection:{authenticatorAttachment:'platform',residentKey:'preferred',userVerification:'required'},timeout:60000,attestation:'none'}});if(!cred)throw new Error('Annulé');localStorage.setItem(FACE_KEY,b64url(cred.rawId));document.getElementById('faceIdUnlock').style.display='block';toast('Face ID / clé d’accès configuré sur cet appareil.')}catch(e){toast('Configuration Face ID impossible ou annulée. Vérifie que le site est en HTTPS et réessaie dans Safari.')}}
-async function unlockWithFaceID(){try{const saved=localStorage.getItem(FACE_KEY);if(!saved){toast('Configure d’abord Face ID dans Réglages.');return}const assertion=await navigator.credentials.get({publicKey:{challenge:randomBytes(),rpId:location.hostname,allowCredentials:[{type:'public-key',id:fromB64url(saved)}],userVerification:'required',timeout:60000}});if(assertion&&b64url(assertion.rawId)===saved)unlockApp();else document.getElementById('lockError').textContent='Face ID n’a pas confirmé l’accès.'}catch(e){document.getElementById('lockError').textContent='Face ID annulé ou indisponible. Utilise ton mot de passe.'}}
-document.getElementById('faceIdUnlock').addEventListener('click',unlockWithFaceID);
-function updateFaceButton(){try{document.getElementById('faceIdUnlock').style.display=localStorage.getItem(FACE_KEY)?'block':'none'}catch(e){}}
-function changePin(){let a=document.getElementById('newPin').value,b=document.getElementById('confirmPin').value;if(a.length<4){toast('Choisis un mot de passe d’au moins 4 caractères.');return}if(a!==b){toast('Les deux mots de passe ne correspondent pas.');return}try{localStorage.setItem(PIN_KEY,a);document.getElementById('newPin').value='';document.getElementById('confirmPin').value='';toast('Mot de passe modifié.')}catch(e){toast('Impossible d’enregistrer le mot de passe sur cet appareil.')}}
 window.addEventListener('error',function(e){const box=document.getElementById('appError');if(box){box.style.display='block';box.textContent='Une erreur JavaScript empêche certaines fonctions de marcher : '+(e.message||'erreur inconnue')}});
-function init(){configureLockScreen();checkUnlockSession();updateFaceButton();renderProfileSelect();renderYearSelects();renderSettingsForm();document.getElementById('payMonth').value=String(new Date().getMonth()+1);document.getElementById('payYear').value=String(new Date().getFullYear());document.getElementById('periodStart').value=iso(new Date());document.getElementById('periodEnd').value=iso(addDays(iso(new Date()),6));renderAll();listLeavePhotos();document.getElementById('headerYear').value=String(currentYear);document.getElementById('entryDialog').addEventListener('click',e=>{if(e.target.id==='entryDialog')closeEntry()})}
+function init(){renderProfileSelect();renderYearSelects();renderSettingsForm();document.getElementById('payMonth').value=String(new Date().getMonth()+1);document.getElementById('payYear').value=String(new Date().getFullYear());document.getElementById('periodStart').value=iso(new Date());document.getElementById('periodEnd').value=iso(addDays(iso(new Date()),6));renderAll();listLeavePhotos();document.getElementById('headerYear').value=String(currentYear);document.getElementById('entryDialog').addEventListener('click',e=>{if(e.target.id==='entryDialog')closeEntry()})}
 try{init()}catch(err){const box=document.getElementById("appError");if(box){box.style.display="block";box.textContent="Erreur au démarrage : "+(err.message||err)}else alert("Erreur au démarrage de l’application.")}
 document.addEventListener('DOMContentLoaded',initLeavePhotoDate);
 
@@ -1424,11 +1369,9 @@ if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.
 </script>
 
 <script>
-/* Sections repliables : ne touche pas au code PIN, à Firebase ni aux données. */
+/* Sections repliables : ne modifie pas les données du planning. */
 (function () {
   function addCollapsibleSections() {
-    var lock = document.getElementById('lockScreen');
-    if (lock && getComputedStyle(lock).display !== 'none') return;
     ['view-leave', 'view-pay', 'view-settings'].forEach(function (viewId) {
       var view = document.getElementById(viewId);
       if (!view) return;
