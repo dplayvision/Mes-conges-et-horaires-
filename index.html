@@ -755,18 +755,23 @@ function renderSummary(){
    const date=iso(new Date(currentYear,m,n,12)), dow=new Date(date+'T12:00:00').getDay();
    const entries=dayEntries(date), hol=holidayFor(date);
    const weekday=dow>=1&&dow<=5;
-   sums.leave+=entries.filter(e=>e.type==='leave'||e.type==='mel_leave').reduce((a,e)=>a+Number(e.amount||1),0);
+   // Seuls les congés posés sur un jour ouvrable non férié comptent
+   // comme congés dans la synthèse. Un férié ne doit jamais être compté deux fois.
+   const summaryLeaveAmount=weekday&&!hol
+    ?entries.filter(e=>e.type==='leave'||e.type==='mel_leave').reduce((a,e)=>a+Number(e.amount||1),0)
+    :0;
+   sums.leave+=summaryLeaveAmount;
    sums.sick+=entries.filter(e=>e.type==='sickness').reduce((a,e)=>a+Number(e.amount||1),0);
    sums.absence+=entries.filter(e=>e.type==='absence').reduce((a,e)=>a+Number(e.amount||1),0);
    sums.overtime+=entries.filter(e=>e.type==='overtime').reduce((a,e)=>a+Number(e.hours||0),0);
    if(hol)sums.holiday++;
    if(weekday){
-    sums.workLeave+=entries.filter(e=>e.type==='leave'||e.type==='mel_leave').reduce((a,e)=>a+Number(e.amount||1),0);
+    sums.workLeave+=summaryLeaveAmount;
     sums.workSick+=entries.filter(e=>e.type==='sickness').reduce((a,e)=>a+Number(e.amount||1),0);
     sums.workAbsence+=entries.filter(e=>e.type==='absence').reduce((a,e)=>a+Number(e.amount||1),0);
     if(hol)sums.workHoliday++;
     if(entries.some(e=>e.type==='appointment'))sums.appointment++;
-    if(!hol&&!entries.some(e=>['sickness','absence'].includes(e.type))){const leaveAmount=entries.filter(e=>e.type==='leave'||e.type==='mel_leave').reduce((a,e)=>a+Number(e.amount||1),0);sums.work+=Math.max(0,1-leaveAmount)}
+    if(!hol&&!entries.some(e=>['sickness','absence'].includes(e.type))){sums.work+=Math.max(0,1-summaryLeaveAmount)}
    }
   }
   Object.keys(totals).forEach(k=>totals[k]+=sums[k]);
