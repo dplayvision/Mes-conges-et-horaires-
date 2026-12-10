@@ -483,8 +483,22 @@ function shiftFor(date){let s=data.settings;let d=new Date(date+'T12:00:00'),anc
 function shiftHours(start,end){if(!start||!end)return 0;let [a,b]=start.split(':').map(Number),[c,d]=end.split(':').map(Number);let mins=c*60+d-(a*60+b);if(mins<0)mins+=1440;return mins/60}
 function dayEntries(date){return entryFor(date)}
 function dayLeave(date){return dayEntries(date).filter(e=>e.type==='leave').reduce((a,e)=>a+Number(e.amount||1),0)}
-function leaveUsed(year){return data.entries.filter(e=>e.type==='leave'&&dateYear(e.date)===Number(year)).reduce((a,e)=>a+Number(e.amount||1),0)}
-function leaveUsedThrough(year,cutoff){return data.entries.filter(e=>e.type==='leave'&&dateYear(e.date)===Number(year)&&e.date<=cutoff).reduce((a,e)=>a+Number(e.amount||1),0)}
+// Un congé ne consomme du solde que s'il tombe sur un jour ouvrable
+// qui n'est pas férié dans le pays configuré pour ce profil.
+function leaveChargeableAmount(entry){
+ if(!entry||entry.type!=='leave'||!entry.date)return 0;
+ if(!isWorkday(entry.date)||holidayFor(entry.date))return 0;
+ const amount=Number(entry.amount);
+ return Number.isFinite(amount)&&amount>0?amount:1;
+}
+function leaveUsed(year){
+ return data.entries.filter(e=>e.type==='leave'&&dateYear(e.date)===Number(year))
+  .reduce((total,e)=>total+leaveChargeableAmount(e),0);
+}
+function leaveUsedThrough(year,cutoff){
+ return data.entries.filter(e=>e.type==='leave'&&dateYear(e.date)===Number(year)&&e.date<=cutoff)
+  .reduce((total,e)=>total+leaveChargeableAmount(e),0);
+}
 function leaveBaseEntitlement(year){const balances=data.settings.leaveEntitlements||{};const key=String(Number(year));const value=Object.prototype.hasOwnProperty.call(balances,key)?balances[key]:27;return Math.max(0,Number(value)||0)}
 function leaveCarryover(year){year=Number(year);const configuredYears=Object.keys(data.settings.leaveEntitlements||{}).map(Number).filter(Number.isFinite);const firstYear=configuredYears.length?Math.min(...configuredYears):Number(data.settings.leaveYear||2026);if(year<=firstYear)return 0;const prev=year-1,prevCarry=leaveCarryover(prev),prevUsed=leaveUsed(prev),prevCarryUsed=Math.min(prevCarry,leaveUsedThrough(prev,prev+'-03-31')),prevBaseUsed=Math.max(0,prevUsed-prevCarryUsed);return Math.max(0,leaveBaseEntitlement(prev)-prevBaseUsed)}
 function leaveCarryoverRemaining(year){const carry=leaveCarryover(year);return Math.max(0,carry-Math.min(carry,leaveUsedThrough(year,Number(year)+'-03-31')))}
@@ -810,7 +824,7 @@ function exportSummaryImage(){
  }catch(e){toast('Impossible de créer l’image de la synthèse. Essaie depuis Safari.')}
 }
 
-async function renderLeave(){let y=currentYear,used=leaveUsed(y),carry=leaveCarryover(y),carryUsed=Math.min(carry,leaveUsedThrough(y,y+'-03-31')),carryLeft=leaveCarryoverRemaining(y),baseUsed=Math.max(0,used-carryUsed),bal=leaveBalanceForYear(y);document.getElementById('leaveBalanceBig').textContent=fmtNum(bal)+' j';document.getElementById('leaveUsed').textContent=fmtNum(used)+' j';document.getElementById('leaveEntitlement').textContent=`Droit annuel : ${fmtNum(leaveBaseEntitlement(y))} jours · année ${y}`;document.getElementById('leaveProgress').style.width=Math.max(0,Math.min(100,leaveBaseEntitlement(y)?baseUsed/leaveBaseEntitlement(y)*100:0))+'%';const carryNotice=document.getElementById('leaveCarryoverNotice');if(carryNotice){const today=iso(new Date()),active=today<y+'-04-01';carryNotice.className='notice'+(carryLeft>0&&active?' good':'');carryNotice.textContent=carry>0?(active?`Report de ${y-1} : ${fmtNum(carryLeft)} j encore disponibles jusqu’au 31 mars ${y}.`:`Report de ${y-1} : le délai d’utilisation jusqu’au 31 mars ${y} est terminé.`):`Aucun report disponible depuis ${y-1}. Les congés non utilisés de ${y} pourront être reportés sur ${y+1}, jusqu’au 31 mars ${y+1}.`; }let filter=document.getElementById('leaveFilter').value;let list=data.entries.filter(e=>['leave','absence','mel_leave','sickness'].includes(e.type)&&(filter==='all'||(filter==='leave'?['leave','mel_leave'].includes(e.type):e.type===filter))).sort((a,b)=>a.date.localeCompare(b.date));let photos=[];try{const db=await openPhotoDB();photos=await new Promise((resolve,reject)=>{const req=db.transaction(PHOTO_STORE,'readonly').objectStore(PHOTO_STORE).getAll();req.onsuccess=()=>resolve(req.result||[]);req.onerror=()=>reject(req.error)})}catch(e){}document.getElementById('leaveList').innerHTML=list.length?list.map(e=>{const photo=photos.find(p=>(p.calendarDate===e.date||(!p.calendarDate&&p.category==='leave'&&p.date===e.date))&&p.dataUrl);return `<div class="list-item"><div class="main"><strong>${escapeHtml(fmtDate(e.date,{weekday:'long',day:'numeric',month:'long',year:'numeric'}))}</strong><small>${TYPES[e.type]}${e.type==='leave'?' · '+fmtNum(e.amount||1)+' jour(s)':''}${e.note?' · '+escapeHtml(e.note):''}</small>${photo?`<div style="margin-top:8px"><img src="${photo.dataUrl}" alt="Photo du congé du ${escapeHtml(e.date)}" onclick="openCalendarPhoto('${photo.id}')" style="display:block;max-width:100%;max-height:180px;object-fit:contain;border-radius:10px;cursor:zoom-in;border:1px solid var(--line)"><div class="row" style="margin-top:6px"><button class="btn secondary sm" onclick="openCalendarPhoto('${photo.id}')">👁 Voir la photo</button><button class="btn secondary sm" onclick="openEntry('${e.id}')">📷 Modifier la photo</button></div></div>`:''}</div><div class="row"><button class="btn secondary sm" onclick="openEntry('${e.id}')">Modifier</button><button class="btn danger sm" onclick="deleteEntry('${e.id}')">×</button></div></div>`}).join(''):'<div class="empty-state">Aucun congé ou absence encodé pour le moment.</div>'}
+async function renderLeave(){let y=currentYear,used=leaveUsed(y),carry=leaveCarryover(y),carryUsed=Math.min(carry,leaveUsedThrough(y,y+'-03-31')),carryLeft=leaveCarryoverRemaining(y),baseUsed=Math.max(0,used-carryUsed),bal=leaveBalanceForYear(y);document.getElementById('leaveBalanceBig').textContent=fmtNum(bal)+' j';document.getElementById('leaveUsed').textContent=fmtNum(used)+' j';document.getElementById('leaveEntitlement').textContent=`Droit annuel : ${fmtNum(leaveBaseEntitlement(y))} jours · année ${y}`;document.getElementById('leaveProgress').style.width=Math.max(0,Math.min(100,leaveBaseEntitlement(y)?baseUsed/leaveBaseEntitlement(y)*100:0))+'%';const carryNotice=document.getElementById('leaveCarryoverNotice');if(carryNotice){const today=iso(new Date()),active=today<y+'-04-01';carryNotice.className='notice'+(carryLeft>0&&active?' good':'');carryNotice.textContent=carry>0?(active?`Report de ${y-1} : ${fmtNum(carryLeft)} j encore disponibles jusqu’au 31 mars ${y}.`:`Report de ${y-1} : le délai d’utilisation jusqu’au 31 mars ${y} est terminé.`):`Aucun report disponible depuis ${y-1}. Les congés non utilisés de ${y} pourront être reportés sur ${y+1}, jusqu’au 31 mars ${y+1}.`; }let filter=document.getElementById('leaveFilter').value;let list=data.entries.filter(e=>['leave','absence','mel_leave','sickness'].includes(e.type)&&(filter==='all'||(filter==='leave'?['leave','mel_leave'].includes(e.type):e.type===filter))).sort((a,b)=>a.date.localeCompare(b.date));let photos=[];try{const db=await openPhotoDB();photos=await new Promise((resolve,reject)=>{const req=db.transaction(PHOTO_STORE,'readonly').objectStore(PHOTO_STORE).getAll();req.onsuccess=()=>resolve(req.result||[]);req.onerror=()=>reject(req.error)})}catch(e){}document.getElementById('leaveList').innerHTML=list.length?list.map(e=>{const photo=photos.find(p=>(p.calendarDate===e.date||(!p.calendarDate&&p.category==='leave'&&p.date===e.date))&&p.dataUrl);const dayHoliday=e.type==='leave'?holidayFor(e.date):null;const weekend=e.type==='leave'&&!isWorkday(e.date);const leaveLabel=e.type==='leave'?' · '+fmtNum(e.amount||1)+' jour(s)'+(dayHoliday?' · 🎉 Jour férié : '+escapeHtml(dayHoliday.name)+' — non déduit du solde':weekend?' · Week-end — non déduit du solde':''):'';return `<div class="list-item"><div class="main"><strong>${escapeHtml(fmtDate(e.date,{weekday:'long',day:'numeric',month:'long',year:'numeric'}))}</strong><small>${TYPES[e.type]}${leaveLabel}${e.note?' · '+escapeHtml(e.note):''}</small>${photo?`<div style="margin-top:8px"><img src="${photo.dataUrl}" alt="Photo du congé du ${escapeHtml(e.date)}" onclick="openCalendarPhoto('${photo.id}')" style="display:block;max-width:100%;max-height:180px;object-fit:contain;border-radius:10px;cursor:zoom-in;border:1px solid var(--line)"><div class="row" style="margin-top:6px"><button class="btn secondary sm" onclick="openCalendarPhoto('${photo.id}')">👁 Voir la photo</button><button class="btn secondary sm" onclick="openEntry('${e.id}')">📷 Modifier la photo</button></div></div>`:''}</div><div class="row"><button class="btn secondary sm" onclick="openEntry('${e.id}')">Modifier</button><button class="btn danger sm" onclick="deleteEntry('${e.id}')">×</button></div></div>`}).join(''):'<div class="empty-state">Aucun congé ou absence encodé pour le moment.</div>'}
 
 function renderHours(){document.getElementById('hoursTotal').textContent=fmtNum(overtimeTotal())+' h';document.getElementById('hoursRecover').textContent=fmtNum(overtimeTotal(null,'recover'))+' h';document.getElementById('hoursPaid').textContent=fmtNum(overtimeTotal(null,'paid'))+' h';document.getElementById('hoursYear').textContent=fmtNum(overtimeTotal(currentYear))+' h';let f=document.getElementById('hoursFilter').value;let list=data.entries.filter(e=>e.type==='overtime'&&(f==='all'||dateYear(e.date)===currentYear)).sort((a,b)=>b.date.localeCompare(a.date));document.getElementById('hoursList').innerHTML=list.length?list.map(e=>`<div class="list-item"><div class="main"><strong>${escapeHtml(fmtDate(e.date,{weekday:'short',day:'numeric',month:'long',year:'numeric'}))} · ${fmtNum(e.hours)} h</strong><small>${escapeHtml(({recover:'À récupérer',paid:'Payées',done:'Enregistrées'}[e.status]||'Enregistrées'))}${e.note?' · '+escapeHtml(e.note):''}</small></div><div class="row"><button class="btn secondary sm" onclick="openEntry('${e.id}')">Modifier</button><button class="btn danger sm" onclick="deleteEntry('${e.id}')">×</button></div></div>`).join(''):'<div class="empty-state">Aucune heure supplémentaire enregistrée.</div>'}
 function renderHolidaySettings(){let hs=allHolidays(currentYear).sort((a,b)=>a.date.localeCompare(b.date));let list=document.getElementById('holidaySettingsList');if(!hs.length){list.innerHTML='<div class="notice">Le calcul automatique des jours fériés n’est pas encore configuré pour ce pays. Ajoute les dates officielles de ton choix avec le bouton ci-dessous.</div>';return}list.innerHTML=hs.map(h=>`<div class="list-item"><div class="main"><strong>${escapeHtml(fmtDate(h.date,{weekday:'short',day:'numeric',month:'long',year:'numeric'}))}</strong><small>${escapeHtml(h.name)}${h.source==='custom'?' · personnalisé':''}</small></div>${h.source==='custom'?`<button class="btn danger sm" onclick="removeHoliday('${h.date}','${escapeHtml(h.name)}')">Supprimer</button>`:'<span class="tag holiday">Intégré</span>'}</div>`).join('')}
@@ -870,7 +884,37 @@ persist();closeEntry();selectedDate=date;currentYear=dateYear(date);document.get
 function deleteCurrentEntry(){let id=document.getElementById('entryId').value;if(id)deleteEntry(id);closeEntry()}
 function deleteEntry(id){if(!confirm('Supprimer cette entrée ?'))return;data.entries=data.entries.filter(e=>e.id!==id);persist();renderAll();toast('Entrée supprimée.')}
 function saveSettings(){let s=data.settings;s.anchorDate=document.getElementById('anchorDate').value||'2026-10-05';s.weekCEnabled=document.getElementById('weekCEnabled').checked;s.weekStart=document.getElementById('weekStart').value;if(!s.weekCEnabled&&s.weekStart==='C')s.weekStart='A';s.shiftAStart=document.getElementById('shiftAStart').value;s.shiftAEnd=document.getElementById('shiftAEnd').value;s.shiftBStart=document.getElementById('shiftBStart').value;s.shiftBEnd=document.getElementById('shiftBEnd').value;s.shiftCStart=document.getElementById('shiftCStart').value;s.shiftCEnd=document.getElementById('shiftCEnd').value;s.weeklyHours=Number(document.getElementById('weeklyHours').value)||40;if(shiftHours(s.shiftAStart,s.shiftAEnd)<=0||shiftHours(s.shiftBStart,s.shiftBEnd)<=0||(s.weekCEnabled&&shiftHours(s.shiftCStart,s.shiftCEnd)<=0)){toast('Vérifie les horaires de début et de fin.');return}persist();renderSettingsForm();renderAll();toast('Horaires enregistrés.')}
-function saveLeaveSettings(){const status=document.getElementById('leaveSaveStatus');try{const input=document.getElementById('initialLeave'),yearSelect=document.getElementById('leaveYear');if(!input||!yearSelect){if(status){status.className='notice warn';status.textContent='Erreur : champs du solde introuvables.'}toast('Erreur : champs du solde introuvables.');return}let n=Number(input.value),y=Number(yearSelect.value);if(!Number.isFinite(n)||n<0||n>365){if(status){status.className='notice warn';status.textContent='Solde invalide : saisis une valeur entre 0 et 365 jours.'}toast('Le solde doit être compris entre 0 et 365 jours.');return}if(!data.settings.leaveEntitlements||typeof data.settings.leaveEntitlements!=='object')data.settings.leaveEntitlements={};data.settings.leaveEntitlements[String(y)]=n;data.settings.initialLeave=n;data.settings.leaveYear=y;persist();renderAll();const msg='✓ Solde enregistré : '+n+' jour'+(n===1?'':'s')+' pour '+y+'.';if(status){status.className='notice good';status.textContent=msg}toast(msg)}catch(e){console.error('Enregistrement du solde',e);if(status){status.className='notice warn';status.textContent='Échec de l’enregistrement : vérifie le stockage du navigateur.'}toast('Échec de l’enregistrement : vérifie le stockage du navigateur.')}}
+function saveLeaveSettings(){
+ const status=document.getElementById('leaveSaveStatus');
+ try{
+  const input=document.getElementById('initialLeave'),yearSelect=document.getElementById('leaveYear');
+  if(!input||!yearSelect){if(status){status.className='notice warn';status.textContent='Erreur : champs du solde introuvables.'}toast('Erreur : champs du solde introuvables.');return}
+  const n=Number(input.value),y=Number(yearSelect.value);
+  if(!Number.isFinite(n)||n<0||n>365){if(status){status.className='notice warn';status.textContent='Solde invalide : saisis une valeur entre 0 et 365 jours.'}toast('Le solde doit être compris entre 0 et 365 jours.');return}
+  const oldEntitlements={...(data.settings.leaveEntitlements||{})};
+  const oldEntitlementTimes={...(data.settings.leaveEntitlementsUpdatedAt||{})};
+  const oldInitialLeave=data.settings.initialLeave,oldLeaveYear=data.settings.leaveYear;
+  data.settings.leaveEntitlements={...oldEntitlements,[String(y)]:n};
+  data.settings.leaveEntitlementsUpdatedAt={...oldEntitlementTimes,[String(y)]:Date.now()};
+  data.settings.initialLeave=n;data.settings.leaveYear=y;
+  if(!persist()){
+   data.settings.leaveEntitlements=oldEntitlements;
+   data.settings.leaveEntitlementsUpdatedAt=oldEntitlementTimes;
+   data.settings.initialLeave=oldInitialLeave;data.settings.leaveYear=oldLeaveYear;
+   renderSettingsForm();renderAll();
+   if(status){status.className='notice warn';status.textContent='Échec : le solde n’a pas pu être sauvegardé.'}
+   return;
+  }
+  renderSettingsForm();renderAll();
+  const msg='✓ Solde enregistré : '+n+' jour'+(n===1?'':'s')+' pour '+y+'.';
+  if(status){status.className='notice good';status.textContent=msg}
+  toast(msg);
+ }catch(e){
+  console.error('Enregistrement du solde',e);
+  if(status){status.className='notice warn';status.textContent='Échec de l’enregistrement : vérifie le stockage du navigateur.'}
+  toast('Échec de l’enregistrement : vérifie le stockage du navigateur.')
+ }
+}
 function addHoliday(){let date=prompt('Date du jour férié (AAAA-MM-JJ)');if(!date||!/^\d{4}-\d{2}-\d{2}$/.test(date)){if(date)toast('Format de date invalide.');return}let name=prompt('Nom du jour férié');if(!name)return;if(!data.customHolidays)data.customHolidays=[];data.customHolidays.push({date,name});persist();currentYear=dateYear(date);document.getElementById('headerYear').value=String(currentYear);renderAll();toast('Jour férié ajouté.')}
 function removeHoliday(date,name){if(!confirm('Supprimer ce jour férié personnalisé ?'))return;data.customHolidays=data.customHolidays.filter(h=>!(h.date===date&&h.name===name));persist();renderAll();toast('Jour férié supprimé.')}
 function resetHolidays(){if(!confirm('Restaurer les 11 jours fériés légaux calculés automatiquement pour toutes les années ? Les jours fériés personnalisés seront conservés.'))return;data.holidays={};persist();renderAll();toast('Jours fériés légaux recalculés pour toutes les années.')}
@@ -1211,7 +1255,23 @@ window.__congesApplyProfiles = function(list){
    const firstEntries=preferLocal?cloud.entries:local.entries;
    const secondEntries=preferLocal?local.entries:cloud.entries;
    const deletedEntryIds=Array.from(new Set([...(cloud.deletedEntryIds||[]),...(local.deletedEntryIds||[])].map(String)));
-   const settings=preferLocal?{...(cloud.settings||{}),...(local.settings||{})}:{...(local.settings||{}),...(cloud.settings||{})};
+   const localSettings=local.settings||{},cloudSettings=cloud.settings||{};
+   // Fusionner les soldes année par année. L'horodatage empêche un ancien
+   // solde Firebase de remplacer une modification locale plus récente.
+   const localEntitlements=localSettings.leaveEntitlements||{},cloudEntitlements=cloudSettings.leaveEntitlements||{};
+   const localEntitlementTimes=localSettings.leaveEntitlementsUpdatedAt||{},cloudEntitlementTimes=cloudSettings.leaveEntitlementsUpdatedAt||{};
+   const mergedEntitlements={},mergedEntitlementTimes={};
+   for(const year of new Set([...Object.keys(cloudEntitlements),...Object.keys(localEntitlements)])){
+    const localTime=Number(localEntitlementTimes[year]||0),cloudTime=Number(cloudEntitlementTimes[year]||0);
+    const takeLocal=localTime===cloudTime?preferLocal:localTime>cloudTime;
+    if(takeLocal&&Object.prototype.hasOwnProperty.call(localEntitlements,year))mergedEntitlements[year]=localEntitlements[year];
+    else if(Object.prototype.hasOwnProperty.call(cloudEntitlements,year))mergedEntitlements[year]=cloudEntitlements[year];
+    else if(Object.prototype.hasOwnProperty.call(localEntitlements,year))mergedEntitlements[year]=localEntitlements[year];
+    mergedEntitlementTimes[year]=Math.max(localTime,cloudTime);
+   }
+   const settings=preferLocal?{...cloudSettings,...localSettings}:{...localSettings,...cloudSettings};
+   settings.leaveEntitlements=mergedEntitlements;
+   settings.leaveEntitlementsUpdatedAt=mergedEntitlementTimes;
    const holidays=preferLocal?{...(cloud.holidays||{}),...(local.holidays||{})}:{...(local.holidays||{}),...(cloud.holidays||{})};
    return {...local,...cloud,settings,deletedEntryIds,entries:mergeList(firstEntries,secondEntries).filter(e=>!deletedEntryIds.includes(String(e.id))),holidays,customHolidays:mergeList(preferLocal?cloud.customHolidays:local.customHolidays,preferLocal?local.customHolidays:cloud.customHolidays)};
  }
