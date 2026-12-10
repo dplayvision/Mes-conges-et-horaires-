@@ -807,7 +807,9 @@ async function openMonthlyPaySlip(year,month){
 }
 function exportSummaryImage(){
  const table=document.querySelector('#summaryTable table');if(!table){toast('La synthèse n’est pas prête.');return}
- const rows=[...table.rows].map(row=>[...row.cells].map(cell=>cell.innerText.replace(/\s+/g,' ').trim()));
+ // L'export photo ne reprend pas la dernière colonne « Fiche réelle »,
+ // qui sert uniquement de raccourci interactif dans l'application.
+ const rows=[...table.rows].map(row=>[...row.cells].slice(0,-1).map(cell=>cell.innerText.replace(/\s+/g,' ').trim()));
  const width=1200,pad=30,titleH=72,rowH=rows.length?Math.max(42,Math.min(78,Math.floor(1450/rows.length))):48;
  const canvas=document.createElement('canvas');canvas.width=width;canvas.height=pad*2+titleH+rows.length*rowH;
  const ctx=canvas.getContext('2d');if(!ctx){toast('Création de l’image impossible sur cet appareil.');return}
